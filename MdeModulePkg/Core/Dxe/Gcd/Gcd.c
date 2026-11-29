@@ -2812,7 +2812,7 @@ CoreInitializeGcdServices (
             EfiMemoryMappedIO,
             BaseAddress,
             RShiftU64 (MemoryHob->AllocDescriptor.MemoryLength, EFI_PAGE_SHIFT),
-            Descriptor.Capabilities & ~EFI_MEMORY_RUNTIME
+            Descriptor.Capabilities & (EFI_CACHE_ATTRIBUTE_MASK | EFI_MEMORY_ATTRIBUTE_MASK)
             );
         }
       }
