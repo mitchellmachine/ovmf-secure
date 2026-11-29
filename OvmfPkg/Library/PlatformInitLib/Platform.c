@@ -126,6 +126,44 @@ PlatformAddMemoryRangeHob (
   PlatformAddMemoryBaseSizeHob (MemoryBase, (UINT64)(MemoryLimit - MemoryBase));
 }
 
+STATIC
+VOID
+PciExBarInitialization (
+  VOID
+  );
+
+//
+// Disposable Q35 fixture. Keep the stock Reserved descriptor unless the
+// operator opted in and the programmed aperture matches the expected window.
+//
+STATIC
+BOOLEAN
+PublishQ35EcamMmio (
+  IN UINT64  Base,
+  IN UINT64  LowMemory
+  )
+{
+  BOOLEAN  Enabled;
+
+  if (EFI_ERROR (QemuFwCfgParseBool ("opt/ovmf/Q35EcamMmio", &Enabled)) ||
+      !Enabled || (Base != 0xE0000000) || (LowMemory > Base))
+  {
+    return FALSE;
+  }
+
+  PciExBarInitialization ();
+  if ((PciRead32 (DRAMC_REGISTER_Q35 (MCH_PCIEXBAR_HIGH)) != 0) ||
+      (PciRead32 (DRAMC_REGISTER_Q35 (MCH_PCIEXBAR_LOW)) !=
+       ((UINT32)Base | MCH_PCIEXBAR_BUS_FF | MCH_PCIEXBAR_EN)))
+  {
+    return FALSE;
+  }
+
+  PlatformAddIoMemoryBaseSizeHob (Base, SIZE_256MB);
+  BuildMemoryAllocationHob (Base, SIZE_256MB, EfiMemoryMappedIO);
+  return TRUE;
+}
+
 VOID
 EFIAPI
 PlatformMemMapInitialization (
@@ -217,12 +255,14 @@ PlatformMemMapInitialization (
     // is most definitely not RAM; so, as an exception, cover it with
     // uncacheable reserved memory right here.
     //
-    PlatformAddReservedMemoryBaseSizeHob (PciExBarBase, SIZE_256MB, FALSE);
-    BuildMemoryAllocationHob (
-      PciExBarBase,
-      SIZE_256MB,
-      EfiReservedMemoryType
-      );
+    if (!PublishQ35EcamMmio (PciExBarBase, PlatformInfoHob->LowMemory)) {
+      PlatformAddReservedMemoryBaseSizeHob (PciExBarBase, SIZE_256MB, FALSE);
+      BuildMemoryAllocationHob (
+        PciExBarBase,
+        SIZE_256MB,
+        EfiReservedMemoryType
+        );
+    }
   }
 
   PlatformAddIoMemoryBaseSizeHob (PcdGet32 (PcdCpuLocalApicBaseAddress), SIZE_1MB);
@@ -274,6 +314,7 @@ PlatformNoexecDxeInitialization (
   return QemuFwCfgParseBool ("opt/ovmf/PcdSetNxForStack", &PlatformInfoHob->PcdSetNxForStack);
 }
 
+STATIC
 VOID
 PciExBarInitialization (
   VOID
