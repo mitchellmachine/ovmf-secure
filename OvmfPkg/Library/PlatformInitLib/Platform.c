@@ -164,6 +164,65 @@ PublishQ35EcamMmio (
   return TRUE;
 }
 
+//
+// The QEMU fixed-routing profile describes the realized register aperture
+// of the same Q35 unit that it reports in DMAR. Claim the page through GCD
+// only if it matches the chipset layout and does not overlap another HOB.
+//
+STATIC
+VOID
+PublishQ35VtdMmio (
+  IN UINT64  LowMemory
+  )
+{
+  FIRMWARE_CONFIG_ITEM  Item;
+  UINTN                 Size;
+  UINT64                Range[2];
+  UINT64                Start;
+  UINT64                Length;
+  EFI_PEI_HOB_POINTERS  Hob;
+
+  if (EFI_ERROR (QemuFwCfgFindFile ("etc/q35-vtd-registers", &Item, &Size)) ||
+      (Size != sizeof (Range)))
+  {
+    return;
+  }
+
+  QemuFwCfgSelectItem (Item);
+  QemuFwCfgReadBytes (sizeof (Range), Range);
+  if ((Range[0] != 0xFED90000) || (Range[1] != SIZE_4KB) ||
+      (LowMemory > Range[0]))
+  {
+    return;
+  }
+
+  for (Hob.Raw = GetHobList (); !END_OF_HOB_LIST (Hob); Hob.Raw = GET_NEXT_HOB (Hob)) {
+    switch (GET_HOB_TYPE (Hob)) {
+      case EFI_HOB_TYPE_RESOURCE_DESCRIPTOR:
+        Start  = Hob.ResourceDescriptor->PhysicalStart;
+        Length = Hob.ResourceDescriptor->ResourceLength;
+        break;
+
+      case EFI_HOB_TYPE_MEMORY_ALLOCATION:
+        Start  = Hob.MemoryAllocation->AllocDescriptor.MemoryBaseAddress;
+        Length = Hob.MemoryAllocation->AllocDescriptor.MemoryLength;
+        break;
+
+      default:
+        continue;
+    }
+
+    if ((Length != 0) && (Start < Range[0] + Range[1]) &&
+        ((Start >= Range[0]) || (Length > Range[0] - Start)))
+    {
+      return;
+    }
+  }
+
+  PlatformAddIoMemoryBaseSizeHob (Range[0], Range[1]);
+  BuildMemoryAllocationHob (Range[0], Range[1], EfiMemoryMappedIO);
+}
+
 VOID
 EFIAPI
 PlatformMemMapInitialization (
@@ -266,6 +325,9 @@ PlatformMemMapInitialization (
   }
 
   PlatformAddIoMemoryBaseSizeHob (PcdGet32 (PcdCpuLocalApicBaseAddress), SIZE_1MB);
+  if (PlatformInfoHob->HostBridgeDevId == INTEL_Q35_MCH_DEVICE_ID) {
+    PublishQ35VtdMmio (PlatformInfoHob->LowMemory);
+  }
 
   //
   // On Q35, the IO Port space is available for PCI resource allocations from
