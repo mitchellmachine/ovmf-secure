@@ -1894,7 +1894,10 @@ SmmIplEntry (
   // Open all SMRAM ranges
   //
   Status = mSmmAccess->Open (mSmmAccess);
-  ASSERT_EFI_ERROR (Status);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "SMM IPL could not open SMRAM: %r\n", Status));
+    return Status;
+  }
 
   //
   // Print debug message that the SMRAM window is now open.
